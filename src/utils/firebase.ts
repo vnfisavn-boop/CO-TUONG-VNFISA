@@ -353,11 +353,14 @@ function mapRoomDoc(d: Record<string, unknown>): OnlineRoomRecord {
     redUid: String(d.redUid),
     redName: String(d.redName),
     redPhotoURL: String(d.redPhotoURL || ''),
+    redElo: Math.max(100, Math.min(3500, Math.round(Number(d.redElo || 1200)))),
     blackUid: String(d.blackUid || ''),
     blackName: String(d.blackName || ''),
     blackPhotoURL: String(d.blackPhotoURL || ''),
+    blackElo: Math.max(0, Math.min(3500, Math.round(Number(d.blackElo || 0)))),
     status: d.status as OnlineRoomRecord['status'],
     isPublic: Boolean(d.isPublic),
+    isRanked: Boolean(d.isRanked),
     fen: String(d.fen || INITIAL_FEN),
     turn: d.turn === 'black' ? 'black' : 'red',
     lastMove: String(d.lastMove || ''),
@@ -380,11 +383,21 @@ function generateRoomCode(): string {
   return out;
 }
 
-export async function createOnlineRoom(user: User, isPublic: boolean): Promise<OnlineRoomRecord> {
+function clampElo(elo: number): number {
+  return Math.max(100, Math.min(3500, Math.round(elo || 1200)));
+}
+
+export async function createOnlineRoom(
+  user: User,
+  isPublic: boolean,
+  userElo = 1200,
+  isRanked = false,
+): Promise<OnlineRoomRecord> {
   const roomId = generateRoomCode();
   const path = `rooms/${roomId}`;
   const displayName = safeStr(user.displayName || user.email?.split('@')[0] || 'Kỳ thủ', 60) || 'Kỳ thủ';
   const photoURL = safeStr(user.photoURL, 500);
+  const redElo = clampElo(userElo);
 
   const payload = {
     roomId,
@@ -393,11 +406,14 @@ export async function createOnlineRoom(user: User, isPublic: boolean): Promise<O
     redUid: user.uid,
     redName: displayName,
     redPhotoURL: photoURL,
+    redElo,
     blackUid: '',
     blackName: '',
     blackPhotoURL: '',
+    blackElo: 0,
     status: 'waiting' as const,
     isPublic,
+    isRanked,
     fen: INITIAL_FEN,
     turn: 'red' as const,
     lastMove: '',
@@ -422,7 +438,11 @@ export async function createOnlineRoom(user: User, isPublic: boolean): Promise<O
   }
 }
 
-export async function joinOnlineRoom(roomCode: string, user: User): Promise<OnlineRoomRecord> {
+export async function joinOnlineRoom(
+  roomCode: string,
+  user: User,
+  userElo = 1200,
+): Promise<OnlineRoomRecord> {
   const normalized = roomCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 32);
   if (!normalized) {
     throw new Error('Mã phòng không hợp lệ.');
@@ -443,10 +463,12 @@ export async function joinOnlineRoom(roomCode: string, user: User): Promise<Onli
     }
     const displayName = safeStr(user.displayName || user.email?.split('@')[0] || 'Kỳ thủ', 60) || 'Kỳ thủ';
     const photoURL = safeStr(user.photoURL, 500);
+    const blackElo = clampElo(userElo);
     await updateDoc(ref, {
       blackUid: user.uid,
       blackName: displayName,
       blackPhotoURL: photoURL,
+      blackElo,
       status: 'playing',
       updatedAt: serverTimestamp(),
     });
@@ -455,6 +477,7 @@ export async function joinOnlineRoom(roomCode: string, user: User): Promise<Onli
       blackUid: user.uid,
       blackName: displayName,
       blackPhotoURL: photoURL,
+      blackElo,
       status: 'playing',
       updatedAtMs: Date.now(),
     };
@@ -463,6 +486,52 @@ export async function joinOnlineRoom(roomCode: string, user: User): Promise<Onli
       throw error;
     }
     handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function findOrCreateRankedMatch(
+  user: User,
+  userElo = 1200,
+): Promise<{ room: OnlineRoomRecord; matched: boolean; eloDiff: number }> {
+  const path = 'rooms';
+  const myElo = clampElo(userElo);
+  try {
+    const q = query(
+      collection(db, path),
+      where('status', '==', 'waiting'),
+      where('isPublic', '==', true),
+      limit(20),
+    );
+    const snap = await getDocs(q);
+    const candidates = snap.docs
+      .map((docSnap) => mapRoomDoc(docSnap.data()))
+      .filter((r) => r.redUid !== user.uid && r.blackUid === '');
+
+    if (candidates.length > 0) {
+      // Prioritize ranked rooms within ±250 Elo, then closest overall Elo
+      const sorted = candidates.sort((a, b) => {
+        const diffA = Math.abs(a.redElo - myElo);
+        const diffB = Math.abs(b.redElo - myElo);
+        const aInRange = diffA <= 250;
+        const bInRange = diffB <= 250;
+        if (a.isRanked !== b.isRanked && (aInRange || bInRange)) {
+          return a.isRanked ? -1 : 1;
+        }
+        return diffA - diffB;
+      });
+      const best = sorted[0];
+      const joined = await joinOnlineRoom(best.roomId, user, myElo);
+      return {
+        room: joined,
+        matched: true,
+        eloDiff: Math.abs(best.redElo - myElo),
+      };
+    }
+
+    const created = await createOnlineRoom(user, true, myElo, true);
+    return { room: created, matched: false, eloDiff: 0 };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
   }
 }
 

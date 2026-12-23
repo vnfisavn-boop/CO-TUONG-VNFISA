@@ -1,5 +1,5 @@
 import React from 'react';
-import { History, LogIn, LogOut, Settings, Swords, Trophy, Users } from 'lucide-react';
+import { EyeOff, History, LogIn, LogOut, Puzzle, Settings, Smartphone, Swords, Trophy, Users } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import { DIFFICULTY_LIST } from '../types/xiangqi';
 import type { Difficulty } from '../types/xiangqi';
@@ -9,9 +9,12 @@ interface TitleScreenProps {
   selectedDifficulty: Difficulty;
   onSelectDifficulty: (d: Difficulty) => void;
   onStartAI: () => void;
+  onStartCoup: () => void;
+  onOpenPuzzles: () => void;
   onOpenOnline: () => void;
   onOpenHistory: () => void;
   onOpenLeaderboard: () => void;
+  onOpenStoreGuide: () => void;
   onOpenSettings: () => void;
   user: User | null;
   playerElo: number;
@@ -24,9 +27,12 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   selectedDifficulty,
   onSelectDifficulty,
   onStartAI,
+  onStartCoup,
+  onOpenPuzzles,
   onOpenOnline,
   onOpenHistory,
   onOpenLeaderboard,
+  onOpenStoreGuide,
   onOpenSettings,
   user,
   playerElo,
@@ -177,30 +183,50 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           </div>
         </div>
 
-        {/* Primary CTA + Secondary Actions */}
-        <div className="flex flex-wrap items-center gap-3 w-full max-w-lg">
+        {/* Primary CTA + Symmetric 3-Column Mode Actions */}
+        <div className="flex flex-col gap-2.5 w-full max-w-md">
           <button
             type="button"
             data-start="true"
             onClick={onStartAI}
-            className="inline-flex items-center justify-center gap-2.5 px-7 py-3.5 rounded-xl bg-[#b52d24] hover:bg-[#c9372d] text-[#fff8f0] text-base font-semibold shadow-[0_12px_28px_-6px_rgba(181,45,36,0.55)] transition-all active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer"
+            className="w-full inline-flex items-center justify-center gap-2.5 px-7 py-3.5 rounded-xl bg-[#b52d24] hover:bg-[#c9372d] text-[#fff8f0] text-base font-semibold shadow-[0_12px_28px_-6px_rgba(181,45,36,0.55)] transition-all active:scale-[0.98] whitespace-nowrap cursor-pointer"
           >
             <Swords className="w-5 h-5" />
             <span>Bắt đầu chơi</span>
           </button>
 
-          <button
-            type="button"
-            onClick={onOpenOnline}
-            className="inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl bg-[#2a1b13]/90 hover:bg-[#3a251a] text-[#f5ece0] border border-[#d4a96a]/30 text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Users className="w-4 h-4 text-[#d4a96a]" />
-            <span>Chơi Online</span>
-          </button>
+          <div className="grid grid-cols-3 gap-2">
+            <button
+              type="button"
+              onClick={onStartCoup}
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-[#2a1b13]/90 hover:bg-[#3a251a] text-[#f5ece0] border border-[#d4a96a]/30 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <EyeOff className="w-4 h-4 text-[#d4a96a] shrink-0" />
+              <span>Cờ Úp</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenPuzzles}
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-[#2a1b13]/90 hover:bg-[#3a251a] text-[#f5ece0] border border-[#d4a96a]/30 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <Puzzle className="w-4 h-4 text-[#d4a96a] shrink-0" />
+              <span>Cờ Thế</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenOnline}
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-[#2a1b13]/90 hover:bg-[#3a251a] text-[#f5ece0] border border-[#d4a96a]/30 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <Users className="w-4 h-4 text-[#d4a96a] shrink-0" />
+              <span>Chơi Online</span>
+            </button>
+          </div>
         </div>
 
         {/* Tertiary Quiet Links */}
-        <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
+        <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
           <button
             type="button"
             onClick={onOpenHistory}
@@ -217,6 +243,15 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           >
             <Trophy className="w-4 h-4 text-[#d4a96a]" />
             <span>Bảng xếp hạng</span>
+          </button>
+          <span className="text-[#d4a96a]/30" aria-hidden="true">·</span>
+          <button
+            type="button"
+            onClick={onOpenStoreGuide}
+            className="inline-flex items-center gap-1.5 text-[#d5c3ac] hover:text-[#fff6e9] transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <Smartphone className="w-4 h-4 text-[#d4a96a]" />
+            <span>Xuất App</span>
           </button>
         </div>
       </div>

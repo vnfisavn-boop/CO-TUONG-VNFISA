@@ -5,6 +5,10 @@ export type PieceType = 'K' | 'A' | 'E' | 'R' | 'H' | 'C' | 'P';
 export interface Piece {
   side: Side;
   type: PieceType;
+  /** Used in Cờ Úp: when true, piece is hidden face-down and moves as slotType */
+  faceDown?: boolean;
+  /** Original board position role used while faceDown is true */
+  slotType?: PieceType;
 }
 
 export interface Coord {
@@ -24,7 +28,18 @@ export type PieceStyle = 'han' | 'vi';
 
 export type BoardTheme = 'cedar' | 'ebony' | 'jade';
 
-export type AppScreen = 'title' | 'play_ai' | 'play_online' | 'online_lobby' | 'history' | 'replay' | 'leaderboard';
+export type AppScreen =
+  | 'title'
+  | 'play_ai'
+  | 'play_coup'
+  | 'puzzles'
+  | 'play_puzzle'
+  | 'play_online'
+  | 'online_lobby'
+  | 'history'
+  | 'replay'
+  | 'leaderboard'
+  | 'store_guide';
 
 export interface AppSettings {
   soundEnabled: boolean;
@@ -74,9 +89,12 @@ export interface OnlineRoomRecord {
   redUid: string;
   redName: string;
   redPhotoURL: string;
+  redElo: number;
   blackUid: string;
   blackName: string;
   blackPhotoURL: string;
+  blackElo: number;
+  isRanked: boolean;
   status: 'waiting' | 'playing' | 'finished' | 'abandoned';
   isPublic: boolean;
   fen: string;
@@ -108,6 +126,18 @@ export interface DifficultyConfig {
   randomness: number; // centipawns noise / blunder margin
   timeLimitMs: number;
   avatar: string;
+}
+
+export interface PuzzleDef {
+  id: string;
+  title: string;
+  category: string;
+  difficulty: 'Dễ' | 'Trung bình' | 'Khó';
+  mateIn: number;
+  fen: string;
+  objective: string;
+  hintText: string;
+  firstBestMoveUci: string;
 }
 
 export const DIFFICULTY_LIST: DifficultyConfig[] = [

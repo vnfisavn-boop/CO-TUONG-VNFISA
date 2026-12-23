@@ -1,16 +1,26 @@
 import React from 'react';
-import { Volume2, X } from 'lucide-react';
+import { PlaySquare, Smartphone, Volume2, X } from 'lucide-react';
 import type { AppSettings, BoardTheme, PieceStyle } from '../types/xiangqi';
 import { soundEngine } from '../utils/sound';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface SettingsModalProps {
   settings: AppSettings;
+  hintCredits?: number;
+  onWatchAd?: () => void;
+  onOpenStoreGuide?: () => void;
   onChange: (next: AppSettings) => void;
   onClose: () => void;
 }
 
-export const SettingsModal: React.FC<SettingsModalProps> = ({ settings, onChange, onClose }) => {
+export const SettingsModal: React.FC<SettingsModalProps> = ({
+  settings,
+  hintCredits,
+  onWatchAd,
+  onOpenStoreGuide,
+  onChange,
+  onClose,
+}) => {
   const update = (patch: Partial<AppSettings>) => {
     const next = { ...settings, ...patch };
     onChange(next);
@@ -143,9 +153,39 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ settings, onChange
           </label>
         </div>
 
-        {/* PWA Install */}
-        <div className="pt-2 border-t border-[#d4a96a]/15">
+        {/* Hint Credits + Rewarded Ad */}
+        {typeof hintCredits === 'number' && onWatchAd && (
+          <div className="pt-2 border-t border-[#d4a96a]/15 flex items-center justify-between gap-3">
+            <div className="text-sm text-[#f5ece0]">
+              Lượt gợi ý: <strong className="font-mono-nums text-[#d4a96a]">{hintCredits}</strong>
+            </div>
+            <button
+              type="button"
+              onClick={onWatchAd}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#d4a96a] hover:bg-[#e5bc82] text-[#1a110c] text-xs font-bold cursor-pointer"
+            >
+              <PlaySquare className="w-3.5 h-3.5" />
+              <span>Xem QC +2</span>
+            </button>
+          </div>
+        )}
+
+        {/* PWA Install + Store Guide */}
+        <div className="pt-2 border-t border-[#d4a96a]/15 space-y-2.5">
           <PWAInstallButton variant="card" />
+          {onOpenStoreGuide && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenStoreGuide();
+              }}
+              className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-[#342117] hover:bg-[#462c1e] border border-[#d4a96a]/28 text-xs font-semibold text-[#f5ece0] cursor-pointer"
+            >
+              <Smartphone className="w-4 h-4 text-[#d4a96a]" />
+              <span>Xuất App lên Google Play &amp; App Store</span>
+            </button>
+          )}
         </div>
 
         {/* Concise Rules */}

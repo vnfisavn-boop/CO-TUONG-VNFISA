@@ -7,12 +7,25 @@ import { HistoryView } from './components/HistoryView';
 import { LeaderboardView } from './components/LeaderboardView';
 import { OnlineLobbyView } from './components/OnlineLobbyView';
 import { OfflineIndicator } from './components/PWAInstallButton';
+import { PuzzlesView } from './components/PuzzlesView';
 import { ReplayView } from './components/ReplayView';
+import { RewardedAdModal } from './components/RewardedAdModal';
 import { SettingsModal } from './components/SettingsModal';
+import { StoreGuideView } from './components/StoreGuideView';
 import { TitleScreen } from './components/TitleScreen';
 import { chooseBestMove } from './game/ai';
 import {
+  applyCoupMove,
+  chooseCoupAIMove,
+  createInitialCoupPosition,
+  evaluateCoupStatus,
+  generateCoupLegalMovesFrom,
+  isCoupKingInCheck,
+} from './game/coup';
+import { XIANGQI_PUZZLES } from './game/puzzles';
+import {
   INITIAL_FEN,
+  PIECE_VI,
   applyMove,
   evaluateGameStatus,
   formatMoveVietnamese,
@@ -36,6 +49,7 @@ import type {
   MatchRecord,
   Move,
   OnlineRoomRecord,
+  PuzzleDef,
   Side,
 } from './types/xiangqi';
 import { calculateEloDelta } from './utils/elo';
@@ -62,9 +76,13 @@ import {
 import { soundEngine } from './utils/sound';
 import {
   deleteLocalMatch,
+  loadHintCredits,
   loadLocalMatches,
   loadLocalStats,
   loadSettings,
+  loadSolvedPuzzles,
+  markPuzzleSolved,
+  saveHintCredits,
   saveLocalMatch,
   saveLocalStats,
   saveSettings,
@@ -118,6 +136,16 @@ export default function App() {
   const [outcome, setOutcome] = useState<GameOutcome | null>(null);
   const [currentMatchId, setCurrentMatchId] = useState<string>(() => makeMatchId('ai'));
 
+  // Hint Quota & Rewarded Ad
+  const [hintCredits, setHintCredits] = useState<number>(() => loadHintCredits());
+  const [showAdModal, setShowAdModal] = useState(false);
+
+  // Puzzle State
+  const [solvedPuzzles, setSolvedPuzzles] = useState<string[]>(() => loadSolvedPuzzles());
+  const [activePuzzle, setActivePuzzle] = useState<PuzzleDef | null>(null);
+  const [puzzleHintText, setPuzzleHintText] = useState<string | null>(null);
+  const [puzzleSolved, setPuzzleSolved] = useState(false);
+
   // Online Room State
   const [activeRoom, setActiveRoom] = useState<OnlineRoomRecord | null>(null);
   const onlineMoveCountRef = useRef<number>(0);
@@ -148,7 +176,12 @@ export default function App() {
   useEffect(() => {
     if (outcome) {
       document.body.dataset.state = 'gameover';
-    } else if (screen === 'play_ai' || screen === 'play_online') {
+    } else if (
+      screen === 'play_ai' ||
+      screen === 'play_online' ||
+      screen === 'play_coup' ||
+      screen === 'play_puzzle'
+    ) {
       document.body.dataset.state = 'playing';
     } else if (screen === 'title') {
       document.body.dataset.state = 'title';
@@ -199,7 +232,7 @@ export default function App() {
     pendingRoomCodeRef.current = null;
     void (async () => {
       try {
-        const room = await joinOnlineRoom(code, user);
+        const room = await joinOnlineRoom(code, user, currentElo);
         setActiveRoom(room);
         onlineMoveCountRef.current = room.moveCount;
         onlineRecordedRef.current = null;
@@ -214,11 +247,11 @@ export default function App() {
         setAuthError(err instanceof Error ? err.message : 'Không thể vào phòng từ liên kết.');
       }
     })();
-  }, [authReady, user]);
+  }, [authReady, user, currentElo]);
 
   // Enter on Title starts AI game
   useEffect(() => {
-    if (screen !== 'title' || showSettings) return;
+    if (screen !== 'title' || showSettings || showAdModal) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Enter' && document.activeElement?.tagName !== 'BUTTON') {
         startAIGame(difficulty);
@@ -227,17 +260,22 @@ export default function App() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [screen, showSettings, difficulty]);
+  }, [screen, showSettings, showAdModal, difficulty]);
 
   // Match timer
   useEffect(() => {
-    if ((screen !== 'play_ai' && screen !== 'play_online') || outcome) return;
+    const isPlaying =
+      screen === 'play_ai' ||
+      screen === 'play_online' ||
+      screen === 'play_coup' ||
+      screen === 'play_puzzle';
+    if (!isPlaying || outcome || puzzleSolved) return;
     if (screen === 'play_online' && activeRoom?.status !== 'playing') return;
     const interval = window.setInterval(() => {
       setElapsedSec(Math.floor((Date.now() - startTimeRef.current) / 1000));
     }, 1000);
     return () => window.clearInterval(interval);
-  }, [screen, outcome, activeRoom?.status]);
+  }, [screen, outcome, puzzleSolved, activeRoom?.status]);
 
   // Cleanup AI timer on unmount
   useEffect(() => {
@@ -350,6 +388,8 @@ export default function App() {
       setLastMove(null);
       setSelected(null);
       setHintMove(null);
+      setPuzzleHintText(null);
+      setPuzzleSolved(false);
       setAiThinking(false);
       setFlipped(false);
       setElapsedSec(0);
@@ -364,6 +404,58 @@ export default function App() {
     },
     [difficulty],
   );
+
+  // Start a fresh Cờ Úp (face-down Xiangqi) match
+  const startCoupGame = useCallback(() => {
+    if (aiTimerRef.current) {
+      window.clearTimeout(aiTimerRef.current);
+      aiTimerRef.current = null;
+    }
+    soundEngine.playClick();
+    setPosition(createInitialCoupPosition());
+    setMovesUci([]);
+    setMoveNotations([]);
+    setPosHistory([]);
+    setLastMove(null);
+    setSelected(null);
+    setHintMove(null);
+    setPuzzleHintText(null);
+    setPuzzleSolved(false);
+    setAiThinking(false);
+    setFlipped(false);
+    setElapsedSec(0);
+    setOutcome(null);
+    setSavedToast(null);
+    setCurrentMatchId(makeMatchId('coup'));
+    startTimeRef.current = Date.now();
+    setScreen('play_coup');
+  }, []);
+
+  // Start a Cờ Thế endgame puzzle
+  const startPuzzle = useCallback((puzzle: PuzzleDef) => {
+    if (aiTimerRef.current) {
+      window.clearTimeout(aiTimerRef.current);
+      aiTimerRef.current = null;
+    }
+    soundEngine.playClick();
+    setActivePuzzle(puzzle);
+    setPosition(parseFen(puzzle.fen));
+    setMovesUci([]);
+    setMoveNotations([]);
+    setPosHistory([]);
+    setLastMove(null);
+    setSelected(null);
+    setHintMove(null);
+    setPuzzleHintText(null);
+    setPuzzleSolved(false);
+    setAiThinking(false);
+    setFlipped(false);
+    setElapsedSec(0);
+    setOutcome(null);
+    setSavedToast(null);
+    startTimeRef.current = Date.now();
+    setScreen('play_puzzle');
+  }, []);
 
   // Trigger AI response move when it's Black's turn
   useEffect(() => {
@@ -457,6 +549,145 @@ export default function App() {
     finalizeMatchRecord,
   ]);
 
+  // Trigger Cờ Úp AI response (never peeks at hidden piece types)
+  useEffect(() => {
+    if (screen !== 'play_coup' || outcome) return;
+    if (position.turn !== 'black') return;
+
+    setAiThinking(true);
+    aiTimerRef.current = window.setTimeout(() => {
+      const mv = chooseCoupAIMove(position.board, 'black');
+      if (!mv) {
+        setAiThinking(false);
+        const status = evaluateCoupStatus(position);
+        const winSide: Side = status.state === 'playing' ? 'red' : status.winner;
+        soundEngine.playVictory();
+        setOutcome({
+          winner: winSide,
+          reason: status.state === 'playing' ? 'stalemate' : status.state,
+          eloChange: 0,
+          match: {
+            matchId: currentMatchId,
+            ownerId: user?.uid || 'local',
+            mode: 'ai',
+            difficulty: 'none',
+            redName: user?.displayName || 'Bạn',
+            blackName: 'Máy Cờ Úp',
+            redUid: user?.uid || 'local',
+            blackUid: 'ai',
+            winner: winSide,
+            reason: status.state === 'playing' ? 'stalemate' : status.state,
+            moveCount: movesUci.length,
+            movesUci,
+            initialFen: INITIAL_FEN,
+            finalFen: INITIAL_FEN,
+            durationSec: Math.max(1, Math.floor((Date.now() - startTimeRef.current) / 1000)),
+            eloChange: 0,
+            createdAtMs: Date.now(),
+            source: 'local',
+          },
+        });
+        return;
+      }
+
+      const movingBefore = position.board[mv.from.r][mv.from.c];
+      const uci = moveToUci(mv);
+      const { position: nextPos, revealedPiece } = applyCoupMove(position, mv);
+      const notation = revealedPiece
+        ? `Lật ${PIECE_VI.black[revealedPiece.type]} (${uci})`
+        : `${movingBefore ? PIECE_VI.black[movingBefore.type] : 'Quân'} (${uci})`;
+      const status = evaluateCoupStatus(nextPos);
+
+      if (mv.captured) soundEngine.playCapture();
+      else soundEngine.playMove();
+      if (revealedPiece) {
+        showToast(`Đối thủ vừa lật: ${PIECE_VI.black[revealedPiece.type]}`);
+      }
+
+      setPosHistory((prev) => [...prev, position]);
+      setPosition(nextPos);
+      setMovesUci((prev) => [...prev, uci]);
+      setMoveNotations((prev) => [...prev, notation]);
+      setLastMove(mv);
+      setSelected(null);
+      setAiThinking(false);
+
+      if (status.state === 'playing') {
+        if (status.inCheck) soundEngine.playCheck();
+      } else {
+        if (status.winner === 'red') soundEngine.playVictory();
+        else soundEngine.playDefeat();
+        setOutcome({
+          winner: status.winner,
+          reason: status.state,
+          eloChange: 0,
+          match: {
+            matchId: currentMatchId,
+            ownerId: user?.uid || 'local',
+            mode: 'ai',
+            difficulty: 'none',
+            redName: user?.displayName || 'Bạn',
+            blackName: 'Máy Cờ Úp',
+            redUid: user?.uid || 'local',
+            blackUid: 'ai',
+            winner: status.winner,
+            reason: status.state,
+            moveCount: movesUci.length + 1,
+            movesUci: [...movesUci, uci],
+            initialFen: INITIAL_FEN,
+            finalFen: INITIAL_FEN,
+            durationSec: Math.max(1, Math.floor((Date.now() - startTimeRef.current) / 1000)),
+            eloChange: 0,
+            createdAtMs: Date.now(),
+            source: 'local',
+          },
+        });
+      }
+    }, 520);
+
+    return () => {
+      if (aiTimerRef.current) {
+        window.clearTimeout(aiTimerRef.current);
+        aiTimerRef.current = null;
+      }
+    };
+  }, [screen, position, outcome, movesUci, currentMatchId, user, showToast]);
+
+  // Trigger opponent defense move in multi-move Cờ Thế puzzles
+  useEffect(() => {
+    if (screen !== 'play_puzzle' || puzzleSolved || outcome) return;
+    if (position.turn !== 'black') return;
+
+    setAiThinking(true);
+    aiTimerRef.current = window.setTimeout(() => {
+      const mv = chooseBestMove(position.board, 'black', 'hard');
+      if (!mv) {
+        setAiThinking(false);
+        return;
+      }
+      const notation = formatMoveVietnamese(position.board, mv);
+      const uci = moveToUci(mv);
+      const nextPos = applyMove(position, mv);
+      if (mv.captured) soundEngine.playCapture();
+      else soundEngine.playMove();
+      setPosHistory((prev) => [...prev, position]);
+      setPosition(nextPos);
+      setMovesUci((prev) => [...prev, uci]);
+      setMoveNotations((prev) => [...prev, notation]);
+      setLastMove(mv);
+      setSelected(null);
+      setHintMove(null);
+      setAiThinking(false);
+    }, 450);
+
+    return () => {
+      if (aiTimerRef.current) {
+        window.clearTimeout(aiTimerRef.current);
+        aiTimerRef.current = null;
+      }
+    };
+  }, [screen, position, puzzleSolved, outcome]);
+
   // Subscribe to active online room
   useEffect(() => {
     if (screen !== 'play_online' || !activeRoom?.roomId || !user) return;
@@ -489,6 +720,7 @@ export default function App() {
       if (room.status === 'finished' && onlineRecordedRef.current !== room.roomId) {
         onlineRecordedRef.current = room.roomId;
         const mySide: Side = room.redUid === user.uid ? 'red' : 'black';
+        const opponentElo = mySide === 'red' ? (room.blackElo || 1200) : (room.redElo || 1200);
         const winnerVal: Side | 'draw' = room.winner === 'red' || room.winner === 'black' ? room.winner : 'draw';
         void finalizeMatchRecord({
           matchId: `online_${room.roomId}`,
@@ -499,7 +731,7 @@ export default function App() {
           redUid: room.redUid,
           blackUid: room.blackUid || 'guest',
           playerSide: mySide,
-          opponentElo: 1200,
+          opponentElo,
           winner: winnerVal,
           reason: room.reason || 'checkmate',
           movesList: room.movesUci,
@@ -550,27 +782,107 @@ export default function App() {
       : 'red';
 
   const legalMovesForSelected = useMemo(() => {
-    if (!selected || outcome) return [];
+    if (!selected || outcome || puzzleSolved) return [];
     if (displayPos.turn !== playerSide) return [];
+    if (screen === 'play_coup') {
+      return generateCoupLegalMovesFrom(displayPos.board, displayPos.turn, selected.r, selected.c);
+    }
     return generateLegalMovesFrom(displayPos.board, displayPos.turn, selected.r, selected.c);
-  }, [selected, displayPos, playerSide, outcome]);
+  }, [selected, displayPos, playerSide, outcome, puzzleSolved, screen]);
 
   const handleCellClick = async (coord: Coord) => {
-    if (outcome) return;
-    if (screen === 'play_ai' && aiThinking) return;
+    if (outcome || puzzleSolved) return;
+    if ((screen === 'play_ai' || screen === 'play_coup' || screen === 'play_puzzle') && aiThinking) return;
     if (screen === 'play_online' && (!activeRoom || activeRoom.status !== 'playing')) return;
     if (displayPos.turn !== playerSide) return;
 
     const clickedPiece = displayPos.board[coord.r][coord.c];
 
-    // If clicking a legal move destination
     if (selected) {
       const legalMv = legalMovesForSelected.find((m) => m.to.r === coord.r && m.to.c === coord.c);
       if (legalMv) {
+        if (screen === 'play_coup') {
+          const movingBefore = position.board[legalMv.from.r][legalMv.from.c];
+          const uci = moveToUci(legalMv);
+          const { position: nextPos, revealedPiece } = applyCoupMove(position, legalMv);
+          const notation = revealedPiece
+            ? `Lật ${PIECE_VI.red[revealedPiece.type]} (${uci})`
+            : `${movingBefore ? PIECE_VI.red[movingBefore.type] : 'Quân'} (${uci})`;
+          const status = evaluateCoupStatus(nextPos);
+          if (legalMv.captured) soundEngine.playCapture();
+          else soundEngine.playMove();
+          if (revealedPiece) {
+            showToast(`Bạn vừa lật: ${PIECE_VI.red[revealedPiece.type]}`);
+          }
+          if (status.state === 'playing' && status.inCheck) soundEngine.playCheck();
+
+          setPosHistory((prev) => [...prev, position]);
+          setPosition(nextPos);
+          setMovesUci((prev) => [...prev, uci]);
+          setMoveNotations((prev) => [...prev, notation]);
+          setLastMove(legalMv);
+          setSelected(null);
+
+          if (status.state !== 'playing') {
+            if (status.winner === 'red') soundEngine.playVictory();
+            else soundEngine.playDefeat();
+            setOutcome({
+              winner: status.winner,
+              reason: status.state,
+              eloChange: 0,
+              match: {
+                matchId: currentMatchId,
+                ownerId: user?.uid || 'local',
+                mode: 'ai',
+                difficulty: 'none',
+                redName: user?.displayName || 'Bạn',
+                blackName: 'Máy Cờ Úp',
+                redUid: user?.uid || 'local',
+                blackUid: 'ai',
+                winner: status.winner,
+                reason: status.state,
+                moveCount: movesUci.length + 1,
+                movesUci: [...movesUci, uci],
+                initialFen: INITIAL_FEN,
+                finalFen: INITIAL_FEN,
+                durationSec: Math.max(1, Math.floor((Date.now() - startTimeRef.current) / 1000)),
+                eloChange: 0,
+                createdAtMs: Date.now(),
+                source: 'local',
+              },
+            });
+          }
+          return;
+        }
+
         const nextPos = applyMove(displayPos, legalMv);
         const uci = moveToUci(legalMv);
         const notation = formatMoveVietnamese(displayPos.board, legalMv);
         const status = evaluateGameStatus(nextPos);
+
+        if (screen === 'play_puzzle' && activePuzzle) {
+          if (legalMv.captured) soundEngine.playCapture();
+          else soundEngine.playMove();
+          setPosHistory((prev) => [...prev, position]);
+          setPosition(nextPos);
+          setMovesUci((prev) => [...prev, uci]);
+          setMoveNotations((prev) => [...prev, notation]);
+          setLastMove(legalMv);
+          setSelected(null);
+          setHintMove(null);
+
+          if (status.state === 'checkmate' && status.winner === 'red') {
+            soundEngine.playVictory();
+            setPuzzleSolved(true);
+            setPuzzleHintText(null);
+            const updatedSolved = markPuzzleSolved(activePuzzle.id);
+            setSolvedPuzzles(updatedSolved);
+            showToast(`Chúc mừng! Đã giải thế "${activePuzzle.title}".`);
+          } else if (status.state === 'playing' && status.inCheck) {
+            soundEngine.playCheck();
+          }
+          return;
+        }
 
         if (screen === 'play_ai') {
           if (legalMv.captured) soundEngine.playCapture();
@@ -642,9 +954,8 @@ export default function App() {
   };
 
   const handleUndo = () => {
-    if (screen !== 'play_ai' || aiThinking || posHistory.length === 0 || outcome) return;
+    if ((screen !== 'play_ai' && screen !== 'play_puzzle') || aiThinking || posHistory.length === 0 || outcome || puzzleSolved) return;
     soundEngine.playClick();
-    // Undo back to player's turn (usually 2 half-moves)
     const steps = posHistory.length >= 2 && position.turn === 'red' ? 2 : 1;
     const targetIndex = Math.max(0, posHistory.length - steps);
     const prevPos = posHistory[targetIndex];
@@ -659,13 +970,41 @@ export default function App() {
   };
 
   const handleHint = () => {
-    if (screen !== 'play_ai' || aiThinking || position.turn !== 'red' || outcome) return;
+    if ((screen !== 'play_ai' && screen !== 'play_puzzle') || aiThinking || position.turn !== 'red' || outcome || puzzleSolved) return;
+    // Open rewarded ad modal if player is out of hint credits
+    if (hintCredits <= 0) {
+      setShowAdModal(true);
+      return;
+    }
     soundEngine.playClick();
+    const nextCredits = saveHintCredits(hintCredits - 1);
+    setHintCredits(nextCredits);
+
+    if (screen === 'play_puzzle' && activePuzzle) {
+      const targetMv = movesUci.length === 0 ? uciToMove(activePuzzle.firstBestMoveUci, position.board) : null;
+      const suggested = targetMv || chooseBestMove(position.board, 'red', 'hard');
+      if (suggested) {
+        setHintMove(suggested);
+        setSelected(suggested.from);
+      }
+      setPuzzleHintText(activePuzzle.hintText);
+      showToast(`Đã dùng 1 gợi ý (còn ${nextCredits} lượt).`);
+      return;
+    }
+
     const suggested = chooseBestMove(position.board, 'red', 'hard');
     if (suggested) {
       setHintMove(suggested);
       setSelected(suggested.from);
+      showToast(`Đã dùng 1 gợi ý (còn ${nextCredits} lượt).`);
     }
+  };
+
+  const handleClaimAdReward = (bonus: number) => {
+    const nextCredits = saveHintCredits(hintCredits + bonus);
+    setHintCredits(nextCredits);
+    soundEngine.playVictory();
+    showToast(`Đã nhận +${bonus} lượt gợi ý! Hiện có ${nextCredits} lượt.`);
   };
 
   const handleSaveManual = async () => {
@@ -730,6 +1069,35 @@ export default function App() {
         durationSec: Math.max(1, Math.floor((Date.now() - startTimeRef.current) / 1000)),
       });
       setOutcome(res);
+    } else if (screen === 'play_coup') {
+      if (aiTimerRef.current) window.clearTimeout(aiTimerRef.current);
+      setAiThinking(false);
+      soundEngine.playDefeat();
+      setOutcome({
+        winner: 'black',
+        reason: 'resign',
+        eloChange: 0,
+        match: {
+          matchId: currentMatchId,
+          ownerId: user?.uid || 'local',
+          mode: 'ai',
+          difficulty: 'none',
+          redName: user?.displayName || 'Bạn',
+          blackName: 'Máy Cờ Úp',
+          redUid: user?.uid || 'local',
+          blackUid: 'ai',
+          winner: 'black',
+          reason: 'resign',
+          moveCount: movesUci.length,
+          movesUci,
+          initialFen: INITIAL_FEN,
+          finalFen: INITIAL_FEN,
+          durationSec: Math.max(1, Math.floor((Date.now() - startTimeRef.current) / 1000)),
+          eloChange: 0,
+          createdAtMs: Date.now(),
+          source: 'local',
+        },
+      });
     } else if (screen === 'play_online' && activeRoom && user) {
       const winnerSide: Side = oppositeSide(playerSide);
       await resignOnlineRoom(activeRoom.roomId, winnerSide);
@@ -859,16 +1227,36 @@ export default function App() {
     subtitle: 'Chủ phòng',
     avatar: activeRoom?.redPhotoURL || undefined,
     side: 'red' as Side,
+    elo: activeRoom?.redElo || undefined,
   };
   const onlineBlackPlayer = {
     name: activeRoom?.blackName || 'Đang chờ đối thủ...',
     subtitle: activeRoom?.blackUid ? 'Khách mời' : 'Chưa có người vào',
     avatar: activeRoom?.blackPhotoURL || undefined,
     side: 'black' as Side,
+    elo: activeRoom?.blackElo ? activeRoom.blackElo : undefined,
   };
 
   const onlineTopPlayer = flipped ? onlineRedPlayer : onlineBlackPlayer;
   const onlineBottomPlayer = flipped ? onlineBlackPlayer : onlineRedPlayer;
+
+  const coupTopPlayer = {
+    name: 'Máy Cờ Úp',
+    subtitle: 'Chơi công bằng (không nhìn bài)',
+    side: 'black' as Side,
+  };
+  const puzzleTopPlayer = {
+    name: 'Thế Cờ Cổ',
+    subtitle: activePuzzle ? activePuzzle.difficulty : 'Cờ Thế',
+    side: 'black' as Side,
+  };
+
+  const nextPuzzle = useMemo(() => {
+    if (!activePuzzle) return null;
+    const idx = XIANGQI_PUZZLES.findIndex((p) => p.id === activePuzzle.id);
+    if (idx === -1) return XIANGQI_PUZZLES[0] || null;
+    return XIANGQI_PUZZLES[(idx + 1) % XIANGQI_PUZZLES.length] || null;
+  }, [activePuzzle]);
 
   return (
     <>
@@ -896,12 +1284,21 @@ export default function App() {
             setDifficulty(d);
           }}
           onStartAI={() => startAIGame(difficulty)}
+          onStartCoup={startCoupGame}
+          onOpenPuzzles={() => {
+            soundEngine.playClick();
+            setScreen('puzzles');
+          }}
           onOpenOnline={() => {
             soundEngine.playClick();
             setScreen('online_lobby');
           }}
           onOpenHistory={() => void openHistory()}
           onOpenLeaderboard={() => void openLeaderboard()}
+          onOpenStoreGuide={() => {
+            soundEngine.playClick();
+            setScreen('store_guide');
+          }}
           onOpenSettings={() => setShowSettings(true)}
           user={user}
           playerElo={currentElo}
@@ -928,6 +1325,8 @@ export default function App() {
           aiThinking={aiThinking}
           canUndo={posHistory.length > 0 && !aiThinking && !outcome}
           canHint={!aiThinking && position.turn === 'red' && !outcome}
+          hintCredits={hintCredits}
+          onWatchAd={() => setShowAdModal(true)}
           flipped={flipped}
           savedToast={savedToast}
           onCellClick={(c) => void handleCellClick(c)}
@@ -952,9 +1351,111 @@ export default function App() {
         />
       )}
 
+      {screen === 'play_coup' && (
+        <GameView
+          mode="coup"
+          position={position}
+          playerSide="red"
+          topPlayer={flipped ? aiBottomPlayer : coupTopPlayer}
+          bottomPlayer={flipped ? coupTopPlayer : aiBottomPlayer}
+          selected={selected}
+          legalMoves={legalMovesForSelected}
+          lastMove={lastMove}
+          hintMove={null}
+          moveNotations={moveNotations}
+          settings={settings}
+          elapsedSec={elapsedSec}
+          aiThinking={aiThinking}
+          canUndo={false}
+          canHint={false}
+          isCheckFn={isCoupKingInCheck}
+          flipped={flipped}
+          savedToast={savedToast}
+          onCellClick={(c) => void handleCellClick(c)}
+          onUndo={() => {}}
+          onHint={() => {}}
+          onFlip={() => {
+            soundEngine.playClick();
+            setFlipped((f) => !f);
+          }}
+          onToggleSound={() =>
+            handleSettingsChange({ ...settings, soundEnabled: !settings.soundEnabled })
+          }
+          onOpenSettings={() => setShowSettings(true)}
+          onResign={() => void handleResign()}
+          onNewGame={startCoupGame}
+          onSaveMatch={() => {}}
+          onBackHome={() => {
+            if (aiTimerRef.current) window.clearTimeout(aiTimerRef.current);
+            setOutcome(null);
+            setScreen('title');
+          }}
+        />
+      )}
+
+      {screen === 'puzzles' && (
+        <PuzzlesView
+          solvedIds={solvedPuzzles}
+          onSelectPuzzle={startPuzzle}
+          onBack={() => setScreen('title')}
+        />
+      )}
+
+      {screen === 'play_puzzle' && activePuzzle && (
+        <GameView
+          mode="puzzle"
+          position={position}
+          playerSide="red"
+          topPlayer={flipped ? aiBottomPlayer : puzzleTopPlayer}
+          bottomPlayer={flipped ? puzzleTopPlayer : aiBottomPlayer}
+          selected={selected}
+          legalMoves={legalMovesForSelected}
+          lastMove={lastMove}
+          hintMove={hintMove}
+          moveNotations={moveNotations}
+          settings={settings}
+          elapsedSec={elapsedSec}
+          aiThinking={aiThinking}
+          canUndo={posHistory.length > 0 && !aiThinking && !puzzleSolved}
+          canHint={!aiThinking && position.turn === 'red' && !puzzleSolved}
+          hintCredits={hintCredits}
+          onWatchAd={() => setShowAdModal(true)}
+          puzzleTitle={activePuzzle.title}
+          puzzleObjective={activePuzzle.objective}
+          puzzleHintText={puzzleHintText}
+          puzzleSolved={puzzleSolved}
+          onNextPuzzle={nextPuzzle ? () => startPuzzle(nextPuzzle) : undefined}
+          flipped={flipped}
+          savedToast={savedToast}
+          onCellClick={(c) => void handleCellClick(c)}
+          onUndo={handleUndo}
+          onHint={handleHint}
+          onFlip={() => {
+            soundEngine.playClick();
+            setFlipped((f) => !f);
+          }}
+          onToggleSound={() =>
+            handleSettingsChange({ ...settings, soundEnabled: !settings.soundEnabled })
+          }
+          onOpenSettings={() => setShowSettings(true)}
+          onResign={() => {}}
+          onNewGame={() => startPuzzle(activePuzzle)}
+          onSaveMatch={() => {}}
+          onBackHome={() => {
+            if (aiTimerRef.current) window.clearTimeout(aiTimerRef.current);
+            setScreen('puzzles');
+          }}
+        />
+      )}
+
+      {screen === 'store_guide' && (
+        <StoreGuideView onBack={() => setScreen('title')} />
+      )}
+
       {screen === 'online_lobby' && (
         <OnlineLobbyView
           user={user}
+          playerElo={currentElo}
           authBusy={authBusy}
           onSignIn={() => void handleSignIn()}
           onEnterRoom={(room) => {
@@ -1065,6 +1566,8 @@ export default function App() {
               setActiveRoom(null);
               setOutcome(null);
               setScreen('online_lobby');
+            } else if (screen === 'play_coup') {
+              startCoupGame();
             } else {
               startAIGame(difficulty);
             }
@@ -1087,10 +1590,22 @@ export default function App() {
       {showSettings && (
         <SettingsModal
           settings={settings}
+          hintCredits={hintCredits}
+          onWatchAd={() => {
+            setShowSettings(false);
+            setShowAdModal(true);
+          }}
+          onOpenStoreGuide={() => setScreen('store_guide')}
           onChange={handleSettingsChange}
           onClose={() => setShowSettings(false)}
         />
       )}
+
+      <RewardedAdModal
+        open={showAdModal}
+        onClose={() => setShowAdModal(false)}
+        onReward={handleClaimAdReward}
+      />
 
       <OfflineIndicator />
     </>

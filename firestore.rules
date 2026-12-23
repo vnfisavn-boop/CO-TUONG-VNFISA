@@ -111,7 +111,7 @@ service cloud.firestore {
           'roomId', 'hostUid', 'hostName',
           'redUid', 'redName', 'redPhotoURL',
           'blackUid', 'blackName', 'blackPhotoURL',
-          'status', 'isPublic', 'fen', 'turn',
+          'status', 'isPublic', 'redElo', 'blackElo', 'isRanked', 'fen', 'turn',
           'lastMove', 'movesUci', 'moveCount',
           'winner', 'reason', 'drawOfferBy',
           'createdAt', 'updatedAt'
@@ -120,7 +120,7 @@ service cloud.firestore {
           'roomId', 'hostUid', 'hostName',
           'redUid', 'redName', 'redPhotoURL',
           'blackUid', 'blackName', 'blackPhotoURL',
-          'status', 'isPublic', 'fen', 'turn',
+          'status', 'isPublic', 'redElo', 'blackElo', 'isRanked', 'fen', 'turn',
           'lastMove', 'movesUci', 'moveCount',
           'winner', 'reason', 'drawOfferBy',
           'createdAt', 'updatedAt'
@@ -138,6 +138,9 @@ service cloud.firestore {
         isValidStr(data.blackPhotoURL, 0, 500) &&
         data.status in ['waiting', 'playing', 'finished', 'abandoned'] &&
         data.isPublic is bool &&
+        data.redElo is int && data.redElo >= 100 && data.redElo <= 3500 &&
+        data.blackElo is int && data.blackElo >= 0 && data.blackElo <= 3500 &&
+        data.isRanked is bool &&
         isValidStr(data.fen, 1, 120) &&
         data.turn in ['red', 'black'] &&
         isValidStr(data.lastMove, 0, 12) &&
@@ -250,6 +253,7 @@ service cloud.firestore {
         incoming().hostUid == request.auth.uid &&
         incoming().redUid == request.auth.uid &&
         incoming().blackUid == '' &&
+        incoming().blackElo == 0 &&
         incoming().status == 'waiting' &&
         incoming().turn == 'red' &&
         incoming().moveCount == 0 &&
@@ -274,8 +278,9 @@ service cloud.firestore {
             existing().blackUid == '' &&
             request.auth.uid != existing().redUid &&
             incoming().blackUid == request.auth.uid &&
+            incoming().blackElo >= 100 && incoming().blackElo <= 3500 &&
             incoming().status == 'playing' &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['blackUid', 'blackName', 'blackPhotoURL', 'status', 'updatedAt'])
+            incoming().diff(existing()).affectedKeys().hasOnly(['blackUid', 'blackName', 'blackPhotoURL', 'blackElo', 'status', 'updatedAt'])
           ) ||
           // Action: Cancel waiting room (host only)
           (

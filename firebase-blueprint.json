@@ -261,6 +261,18 @@
         "isPublic": {
           "type": "boolean"
         },
+        "redElo": {
+          "type": "integer",
+          "description": "Host (Red) Elo rating at room creation (100 to 3500)."
+        },
+        "blackElo": {
+          "type": "integer",
+          "description": "Challenger (Black) Elo rating when joined (0 if empty, else 100 to 3500)."
+        },
+        "isRanked": {
+          "type": "boolean",
+          "description": "Whether room is matched by Elo ranking."
+        },
         "fen": {
           "type": "string",
           "maxLength": 120
@@ -313,6 +325,9 @@
         "blackPhotoURL",
         "status",
         "isPublic",
+        "redElo",
+        "blackElo",
+        "isRanked",
         "fen",
         "turn",
         "lastMove",

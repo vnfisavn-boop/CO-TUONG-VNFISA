@@ -95,7 +95,7 @@ export function createEmptyBoard(): Board {
 }
 
 export function cloneBoard(board: Board): Board {
-  return board.map((row) => row.map((p) => (p ? { side: p.side, type: p.type } : null)));
+  return board.map((row) => row.map((p) => (p ? { ...p } : null)));
 }
 
 export function parseFen(fen: string): Position {
