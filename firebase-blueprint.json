@@ -1,0 +1,347 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile isolating email PII from public leaderboard data.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User display name.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Private user email address.",
+          "maxLength": 200
+        },
+        "photoURL": {
+          "type": "string",
+          "description": "Optional profile photo URL.",
+          "maxLength": 500
+        },
+        "pieceStyle": {
+          "type": "string",
+          "enum": ["han", "vi"],
+          "description": "Preferred piece face label style."
+        },
+        "boardTheme": {
+          "type": "string",
+          "enum": ["cedar", "ebony", "jade"],
+          "description": "Preferred board visual theme."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": ["uid", "displayName", "createdAt", "updatedAt"]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public non-PII ranking record for a player on the global Elo leaderboard.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Player Firebase Auth UID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Public display name.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "photoURL": {
+          "type": "string",
+          "description": "Optional public avatar URL.",
+          "maxLength": 500
+        },
+        "elo": {
+          "type": "integer",
+          "description": "Current Elo rating (100 to 3500)."
+        },
+        "wins": {
+          "type": "integer",
+          "description": "Total wins."
+        },
+        "losses": {
+          "type": "integer",
+          "description": "Total losses."
+        },
+        "draws": {
+          "type": "integer",
+          "description": "Total draws."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation server timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update server timestamp."
+        }
+      },
+      "required": ["uid", "displayName", "photoURL", "elo", "wins", "losses", "draws", "createdAt", "updatedAt"]
+    },
+    "SavedMatch": {
+      "title": "SavedMatch",
+      "description": "A saved Xiangqi match record (vs AI or online friend) for history and replay.",
+      "type": "object",
+      "properties": {
+        "matchId": {
+          "type": "string",
+          "description": "Unique match document ID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "UID of the player who saved the match.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["ai", "online"],
+          "description": "Match mode."
+        },
+        "difficulty": {
+          "type": "string",
+          "enum": ["easy", "medium", "hard", "master", "none"],
+          "description": "AI difficulty if mode is ai."
+        },
+        "redName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "blackName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "redUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "blackUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "winner": {
+          "type": "string",
+          "enum": ["red", "black", "draw", "ongoing"]
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "moveCount": {
+          "type": "integer"
+        },
+        "movesUci": {
+          "type": "array",
+          "description": "Compact list of UCI moves (up to 500 half-moves)."
+        },
+        "initialFen": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "finalFen": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "durationSec": {
+          "type": "integer"
+        },
+        "eloChange": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "matchId",
+        "ownerId",
+        "mode",
+        "difficulty",
+        "redName",
+        "blackName",
+        "redUid",
+        "blackUid",
+        "winner",
+        "reason",
+        "moveCount",
+        "movesUci",
+        "initialFen",
+        "finalFen",
+        "durationSec",
+        "eloChange",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "OnlineRoom": {
+      "title": "OnlineRoom",
+      "description": "Real-time multiplayer Xiangqi room synced between two friends.",
+      "type": "object",
+      "properties": {
+        "roomId": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "hostUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "hostName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "redUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "redName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "redPhotoURL": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "blackUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "blackName": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "blackPhotoURL": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "status": {
+          "type": "string",
+          "enum": ["waiting", "playing", "finished", "abandoned"]
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "fen": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "turn": {
+          "type": "string",
+          "enum": ["red", "black"]
+        },
+        "lastMove": {
+          "type": "string",
+          "maxLength": 12
+        },
+        "movesUci": {
+          "type": "array",
+          "description": "Bounded list of UCI moves (max 500)."
+        },
+        "moveCount": {
+          "type": "integer"
+        },
+        "winner": {
+          "type": "string",
+          "enum": ["", "red", "black", "draw"]
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "drawOfferBy": {
+          "type": "string",
+          "enum": ["", "red", "black"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "roomId",
+        "hostUid",
+        "hostName",
+        "redUid",
+        "redName",
+        "redPhotoURL",
+        "blackUid",
+        "blackName",
+        "blackPhotoURL",
+        "status",
+        "isPublic",
+        "fen",
+        "turn",
+        "lastMove",
+        "movesUci",
+        "moveCount",
+        "winner",
+        "reason",
+        "drawOfferBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account data and preferences, readable and writable only by the owner."
+    },
+    "/leaderboard/{userId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Public non-PII Elo ranking entries."
+    },
+    "/matches/{matchId}": {
+      "schema": { "$ref": "#/entities/SavedMatch" },
+      "description": "Saved Xiangqi match history records for replay."
+    },
+    "/rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/OnlineRoom" },
+      "description": "Real-time multiplayer Xiangqi rooms for playing online with friends."
+    }
+  }
+}

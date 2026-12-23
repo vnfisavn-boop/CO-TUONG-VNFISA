@@ -1,0 +1,342 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Shared hardened primitives ----
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidMovesList(moves) {
+      return moves is list && moves.size() <= 500 && (moves.size() == 0 || (moves[0] is string && moves[0].size() <= 12));
+    }
+
+    // ---- Validation Blueprints ----
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'pieceStyle', 'boardTheme', 'createdAt', 'updatedAt']) &&
+        data.uid == userId &&
+        isValidId(data.uid) &&
+        isValidStr(data.displayName, 1, 60) &&
+        (!('email' in data) || isValidStr(data.email, 0, 200)) &&
+        (!('photoURL' in data) || isValidStr(data.photoURL, 0, 500)) &&
+        (!('pieceStyle' in data) || data.pieceStyle in ['han', 'vi']) &&
+        (!('boardTheme' in data) || data.boardTheme in ['cedar', 'ebony', 'jade']) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidLeaderboardEntry(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'photoURL', 'elo', 'wins', 'losses', 'draws', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'photoURL', 'elo', 'wins', 'losses', 'draws', 'createdAt', 'updatedAt']) &&
+        data.uid == userId &&
+        isValidId(data.uid) &&
+        isValidStr(data.displayName, 1, 60) &&
+        isValidStr(data.photoURL, 0, 500) &&
+        data.elo is int && data.elo >= 100 && data.elo <= 3500 &&
+        data.wins is int && data.wins >= 0 && data.wins <= 100000 &&
+        data.losses is int && data.losses >= 0 && data.losses <= 100000 &&
+        data.draws is int && data.draws >= 0 && data.draws <= 100000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSavedMatch(data, matchId) {
+      return data.keys().hasAll([
+          'matchId', 'ownerId', 'mode', 'difficulty',
+          'redName', 'blackName', 'redUid', 'blackUid',
+          'winner', 'reason', 'moveCount', 'movesUci',
+          'initialFen', 'finalFen', 'durationSec', 'eloChange',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'matchId', 'ownerId', 'mode', 'difficulty',
+          'redName', 'blackName', 'redUid', 'blackUid',
+          'winner', 'reason', 'moveCount', 'movesUci',
+          'initialFen', 'finalFen', 'durationSec', 'eloChange',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.matchId == matchId &&
+        isValidId(data.matchId) &&
+        isValidId(data.ownerId) &&
+        data.mode in ['ai', 'online'] &&
+        data.difficulty in ['easy', 'medium', 'hard', 'master', 'none'] &&
+        isValidStr(data.redName, 1, 60) &&
+        isValidStr(data.blackName, 1, 60) &&
+        isValidId(data.redUid) &&
+        isValidId(data.blackUid) &&
+        data.winner in ['red', 'black', 'draw', 'ongoing'] &&
+        isValidStr(data.reason, 0, 80) &&
+        data.moveCount is int && data.moveCount >= 0 && data.moveCount <= 500 &&
+        isValidMovesList(data.movesUci) &&
+        isValidStr(data.initialFen, 1, 120) &&
+        isValidStr(data.finalFen, 1, 120) &&
+        data.durationSec is int && data.durationSec >= 0 && data.durationSec <= 86400 &&
+        data.eloChange is int && data.eloChange >= -200 && data.eloChange <= 200 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidOnlineRoom(data, roomId) {
+      return data.keys().hasAll([
+          'roomId', 'hostUid', 'hostName',
+          'redUid', 'redName', 'redPhotoURL',
+          'blackUid', 'blackName', 'blackPhotoURL',
+          'status', 'isPublic', 'fen', 'turn',
+          'lastMove', 'movesUci', 'moveCount',
+          'winner', 'reason', 'drawOfferBy',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'roomId', 'hostUid', 'hostName',
+          'redUid', 'redName', 'redPhotoURL',
+          'blackUid', 'blackName', 'blackPhotoURL',
+          'status', 'isPublic', 'fen', 'turn',
+          'lastMove', 'movesUci', 'moveCount',
+          'winner', 'reason', 'drawOfferBy',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.roomId == roomId &&
+        isValidId(data.roomId) &&
+        data.roomId.size() <= 32 &&
+        isValidId(data.hostUid) &&
+        isValidStr(data.hostName, 1, 60) &&
+        isValidId(data.redUid) &&
+        isValidStr(data.redName, 1, 60) &&
+        isValidStr(data.redPhotoURL, 0, 500) &&
+        isValidStr(data.blackUid, 0, 128) &&
+        isValidStr(data.blackName, 0, 60) &&
+        isValidStr(data.blackPhotoURL, 0, 500) &&
+        data.status in ['waiting', 'playing', 'finished', 'abandoned'] &&
+        data.isPublic is bool &&
+        isValidStr(data.fen, 1, 120) &&
+        data.turn in ['red', 'black'] &&
+        isValidStr(data.lastMove, 0, 12) &&
+        isValidMovesList(data.movesUci) &&
+        data.moveCount is int && data.moveCount >= 0 && data.moveCount <= 500 &&
+        data.winner in ['', 'red', 'black', 'draw'] &&
+        isValidStr(data.reason, 0, 60) &&
+        data.drawOfferBy in ['', 'red', 'black'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // ---- Users (Private PII strictly isolated) ----
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoURL', 'pieceStyle', 'boardTheme', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // ---- Leaderboard (Public non-PII gaming stats) ----
+    match /leaderboard/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && existing().elo >= 100;
+      allow list: if isSignedIn() && existing().elo >= 100;
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidLeaderboardEntry(incoming(), userId) &&
+        incoming().elo == 1200 &&
+        incoming().wins == 0 &&
+        incoming().losses == 0 &&
+        incoming().draws == 0 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidLeaderboardEntry(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt'])
+          ) ||
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'elo', 'wins', 'losses', 'draws', 'updatedAt']) &&
+            incoming().elo >= existing().elo - 60 &&
+            incoming().elo <= existing().elo + 60 &&
+            incoming().wins >= existing().wins && incoming().wins <= existing().wins + 1 &&
+            incoming().losses >= existing().losses && incoming().losses <= existing().losses + 1 &&
+            incoming().draws >= existing().draws && incoming().draws <= existing().draws + 1 &&
+            ((incoming().wins - existing().wins) + (incoming().losses - existing().losses) + (incoming().draws - existing().draws)) == 1
+          )
+        );
+      allow delete: if false;
+    }
+
+    // ---- Saved Matches (History & Replay) ----
+    match /matches/{matchId} {
+      allow get: if isValidId(matchId) && isSignedIn() && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isVerifiedUser() &&
+        isValidId(matchId) &&
+        isValidSavedMatch(incoming(), matchId) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(matchId) &&
+        isValidSavedMatch(incoming(), matchId) &&
+        existing().ownerId == request.auth.uid &&
+        incoming().matchId == existing().matchId &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['winner', 'reason', 'moveCount', 'movesUci', 'finalFen', 'durationSec', 'eloChange', 'updatedAt']);
+      allow delete: if isVerifiedUser() && isValidId(matchId) && existing().ownerId == request.auth.uid;
+    }
+
+    // ---- Online Multiplayer Rooms ----
+    match /rooms/{roomId} {
+      allow get: if isValidId(roomId) && isSignedIn() && (
+        existing().isPublic == true ||
+        existing().status == 'waiting' ||
+        existing().redUid == request.auth.uid ||
+        existing().blackUid == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        (existing().status == 'waiting' && existing().isPublic == true) ||
+        existing().redUid == request.auth.uid ||
+        existing().blackUid == request.auth.uid
+      );
+      allow create: if isVerifiedUser() &&
+        isValidId(roomId) &&
+        isValidOnlineRoom(incoming(), roomId) &&
+        incoming().hostUid == request.auth.uid &&
+        incoming().redUid == request.auth.uid &&
+        incoming().blackUid == '' &&
+        incoming().status == 'waiting' &&
+        incoming().turn == 'red' &&
+        incoming().moveCount == 0 &&
+        incoming().winner == '' &&
+        incoming().drawOfferBy == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(roomId) &&
+        isValidOnlineRoom(incoming(), roomId) &&
+        existing().status != 'finished' &&
+        existing().status != 'abandoned' &&
+        incoming().roomId == existing().roomId &&
+        incoming().hostUid == existing().hostUid &&
+        incoming().redUid == existing().redUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Action: Join waiting room as Black
+          (
+            existing().status == 'waiting' &&
+            existing().blackUid == '' &&
+            request.auth.uid != existing().redUid &&
+            incoming().blackUid == request.auth.uid &&
+            incoming().status == 'playing' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['blackUid', 'blackName', 'blackPhotoURL', 'status', 'updatedAt'])
+          ) ||
+          // Action: Cancel waiting room (host only)
+          (
+            existing().status == 'waiting' &&
+            request.auth.uid == existing().hostUid &&
+            incoming().status == 'abandoned' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          ) ||
+          // Action: Submit move (strictly active turn owner)
+          (
+            existing().status == 'playing' &&
+            (
+              (existing().turn == 'red' && existing().redUid == request.auth.uid && incoming().turn == 'black') ||
+              (existing().turn == 'black' && existing().blackUid == request.auth.uid && incoming().turn == 'red')
+            ) &&
+            incoming().moveCount == existing().moveCount + 1 &&
+            incoming().drawOfferBy == '' &&
+            (
+              incoming().status == 'playing' ||
+              (incoming().status == 'finished' && incoming().winner in ['red', 'black', 'draw'])
+            ) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['fen', 'turn', 'lastMove', 'movesUci', 'moveCount', 'drawOfferBy', 'status', 'winner', 'reason', 'updatedAt'])
+          ) ||
+          // Action: Offer or clear draw
+          (
+            existing().status == 'playing' &&
+            (request.auth.uid == existing().redUid || request.auth.uid == existing().blackUid) &&
+            (
+              incoming().drawOfferBy == '' ||
+              (request.auth.uid == existing().redUid && incoming().drawOfferBy == 'red') ||
+              (request.auth.uid == existing().blackUid && incoming().drawOfferBy == 'black')
+            ) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['drawOfferBy', 'updatedAt'])
+          ) ||
+          // Action: Accept opponent's draw offer
+          (
+            existing().status == 'playing' &&
+            existing().drawOfferBy in ['red', 'black'] &&
+            (
+              (existing().drawOfferBy == 'red' && request.auth.uid == existing().blackUid) ||
+              (existing().drawOfferBy == 'black' && request.auth.uid == existing().redUid)
+            ) &&
+            incoming().status == 'finished' &&
+            incoming().winner == 'draw' &&
+            incoming().reason == 'draw' &&
+            incoming().drawOfferBy == '' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'winner', 'reason', 'drawOfferBy', 'updatedAt'])
+          ) ||
+          // Action: Resign active game
+          (
+            existing().status == 'playing' &&
+            (
+              (request.auth.uid == existing().redUid && incoming().winner == 'black') ||
+              (request.auth.uid == existing().blackUid && incoming().winner == 'red')
+            ) &&
+            incoming().status == 'finished' &&
+            incoming().reason == 'resign' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'winner', 'reason', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+  }
+}

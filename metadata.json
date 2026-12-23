@@ -1,0 +1,6 @@
+{
+  "name": "Cờ Tướng Lạc Việt",
+  "description": "Ứng dụng đánh cờ tướng với máy nhiều cấp độ, chơi online với bạn bè, lưu và xem lại lịch sử đấu, bảng xếp hạng Elo, âm thanh sống động và cài đặt trên Android & iOS.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
